@@ -21,7 +21,10 @@ VALID = re.compile(r"^[A-Za-z0-9_]{3,16}$")
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("minecraft-og-finder")
 intents = discord.Intents.default()
-bot = commands.Bot(command_prefix="!", intents=intents)
+# Prefix commands need Message Content Intent enabled in the Discord Developer Portal.
+intents.message_content = True
+bot = commands.Bot(command_prefix=["M!", "m!"], case_insensitive=True,
+                   intents=intents, help_command=None)
 
 # These are examples of recognizable, meaningful words / name styles.
 # This is a curated seed list, not a claim that each name is rare or available.
@@ -283,6 +286,78 @@ async def username_check(interaction: discord.Interaction, name: str):
         f"**{name}** — {status_text(status)}\n-# Public profile lookup is not authoritative proof of claimability.",
         ephemeral=True
     )
+
+
+
+# ---------------- PREFIX COMMANDS (M! / m!) ----------------
+@bot.command(name="help")
+async def prefix_help(ctx: commands.Context):
+    embed = discord.Embed(
+        title="Minecraft OG Finder — Help",
+        description="Use these commands to manage the two username panels and check names.",
+        colour=discord.Colour.blurple()
+    )
+    embed.add_field(name="Setup", value=(
+        "`M!username_setup_gen #channel` — Post the generator panel\n"
+        "`M!username_setup_names #channel` — Post the discovery panel"
+    ), inline=False)
+    embed.add_field(name="Username", value=(
+        "`M!username_check <name>` — Check a Minecraft profile\n"
+        "Example: `M!username_check Notch`"
+    ), inline=False)
+    embed.add_field(name="Help", value="`M!help` — Show this help message", inline=False)
+    embed.set_footer(text="M! and m! both work. Profile lookup does not prove a name is claimable.")
+    await ctx.send(embed=embed)
+
+
+@bot.command(name="username_setup_gen")
+@commands.has_guild_permissions(manage_guild=True)
+async def prefix_setup_gen(ctx: commands.Context, channel: discord.TextChannel):
+    message = await channel.send(view=make_panel("gen"))
+    async with await db() as conn:
+        await conn.execute("INSERT OR REPLACE INTO panels VALUES('gen',?,?,?)",
+                           (ctx.guild.id, channel.id, message.id))
+        await conn.commit()
+    await ctx.send(f"Generator panel posted in {channel.mention}.")
+
+
+@bot.command(name="username_setup_names")
+@commands.has_guild_permissions(manage_guild=True)
+async def prefix_setup_names(ctx: commands.Context, channel: discord.TextChannel):
+    message = await channel.send(view=make_panel("names"))
+    async with await db() as conn:
+        await conn.execute("INSERT OR REPLACE INTO panels VALUES('names',?,?,?)",
+                           (ctx.guild.id, channel.id, message.id))
+        await conn.commit()
+    await ctx.send(f"Names panel posted in {channel.mention}.")
+
+
+@bot.command(name="username_check")
+async def prefix_username_check(ctx: commands.Context, name: str):
+    if not VALID.fullmatch(name):
+        await ctx.reply("Username must be 3–16 letters, numbers or underscores.", mention_author=False)
+        return
+    timeout = aiohttp.ClientTimeout(total=10)
+    async with aiohttp.ClientSession(timeout=timeout) as session:
+        status = await check_profile(session, name)
+    await ctx.reply(
+        f"**{name}** — {status_text(status)}\n"
+        "-# Public profile lookup is not authoritative proof of claimability.",
+        mention_author=False
+    )
+
+
+@prefix_setup_gen.error
+@prefix_setup_names.error
+async def prefix_setup_error(ctx: commands.Context, error: commands.CommandError):
+    if isinstance(error, commands.MissingPermissions):
+        await ctx.reply("You need **Manage Server** permission to set up panels.", mention_author=False)
+    elif isinstance(error, commands.BadArgument):
+        await ctx.reply("Please mention a valid text channel. Example: `M!username_setup_gen #og-generator`", mention_author=False)
+    else:
+        log.error("Prefix setup command failed: %s", error)
+        await ctx.reply("Command failed. Check the bot logs.", mention_author=False)
+
 
 @tasks.loop(seconds=CHECK_INTERVAL)
 async def periodic_refresh():

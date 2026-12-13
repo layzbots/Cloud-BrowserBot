@@ -34,3 +34,9 @@ Deploy this folder as a Python service. Set:
 - `MAX_CHECKS_PER_CYCLE=40`
 
 Start command: `python bot.py`. Mount a persistent Railway Volume at `/data` to keep SQLite data across deployments.
+
+
+## Prefix commands (M! / m!)
+Enable **Message Content Intent** in Discord Developer Portal → Bot → Privileged Gateway Intents.
+Then use `M!help`, `M!username_setup_gen #channel`, `M!username_setup_names #channel`, and `M!username_check Notch`.
+Both `M!` and `m!` prefixes are supported.
