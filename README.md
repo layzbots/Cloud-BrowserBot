@@ -1,9 +1,9 @@
 # Minecraft OG Username Finder — Pro starter
 
 Two independent Discord Components V2 panels:
-- `/username_setup_gen` — posts the generator panel in a selected channel.
-- `/username_setup_names` — posts the discovery panel in a selected channel.
-- `/username_check name:<username>` — checks a public Minecraft profile.
+- `/username setup gen` — posts the generator panel in a selected channel.
+- `/username setup names` — posts the discovery panel in a selected channel.
+- `/username check name:<username>` — checks a public Minecraft profile.
 
 ## OG meaning
 The seed list focuses on meaningful short words, dictionary words, and clean name styles. It does not generate meaningless random character strings and does not claim that every short name is historically OG or rare. True OG status is a community/history classification, not something a profile API can certify.
@@ -23,7 +23,7 @@ Edit `data/names.txt`, one candidate per line. This starter does not scrape Name
 3. Copy `.env.example` to `.env`, then set `DISCORD_TOKEN`.
 4. `pip install -r requirements.txt`
 5. `python bot.py`
-6. Run `/username_setup_gen` and `/username_setup_names` separately.
+6. Run `/username setup gen` and `/username setup names` separately. These appear in Discord's `/` command menu after global command sync propagates; this can take a little while.
 
 ## Railway
 Deploy this folder as a Python service. Set:
@@ -38,5 +38,5 @@ Start command: `python bot.py`. Mount a persistent Railway Volume at `/data` to 
 
 ## Prefix commands (M! / m!)
 Enable **Message Content Intent** in Discord Developer Portal → Bot → Privileged Gateway Intents.
-Then use `M!help`, `M!username_setup_gen #channel`, `M!username_setup_names #channel`, and `M!username_check Notch`.
+Then use `M!help`, `M!username_setup_gen #channel`, `M!username_setup_names #channel`, and `M!username_check Notch`. Prefix commands do not appear in Discord's slash menu; use the `/username ...` commands for that.
 Both `M!` and `m!` prefixes are supported.

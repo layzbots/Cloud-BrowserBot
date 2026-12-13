@@ -247,45 +247,96 @@ async def on_ready():
     except Exception:
         pass
     try:
-        await bot.tree.sync()
+        synced = await bot.tree.sync()
+        log.info("Synced %d slash commands globally", len(synced))
     except Exception:
         log.exception("Slash command sync failed")
     if not periodic_refresh.is_running():
         periodic_refresh.start()
     log.info("Connected as %s", bot.user)
 
-@bot.tree.command(name="username_setup_gen", description="Post the separate OG username generator panel")
-@app_commands.checks.has_permissions(manage_guild=True)
-async def setup_gen(interaction: discord.Interaction, channel: discord.TextChannel):
-    message = await channel.send(view=make_panel("gen"))
-    async with await db() as conn:
-        await conn.execute("INSERT OR REPLACE INTO panels VALUES('gen',?,?,?)",
-                           (interaction.guild_id, channel.id, message.id))
-        await conn.commit()
-    await interaction.response.send_message(f"Generator panel posted in {channel.mention}.", ephemeral=True)
 
-@bot.tree.command(name="username_setup_names", description="Post the separate OG names discovery panel")
-@app_commands.checks.has_permissions(manage_guild=True)
-async def setup_names(interaction: discord.Interaction, channel: discord.TextChannel):
-    message = await channel.send(view=make_panel("names"))
-    async with await db() as conn:
-        await conn.execute("INSERT OR REPLACE INTO panels VALUES('names',?,?,?)",
-                           (interaction.guild_id, channel.id, message.id))
-        await conn.commit()
-    await interaction.response.send_message(f"Names panel posted in {channel.mention}.", ephemeral=True)
+# Slash-command groups: these appear in Discord's "/" command menu.
+username_group = app_commands.Group(name="username", description="Minecraft username tools")
+setup_group = app_commands.Group(name="setup", description="Set up username panels")
 
-@bot.tree.command(name="username_check", description="Check a Minecraft username's public profile status")
-async def username_check(interaction: discord.Interaction, name: str):
+@setup_group.command(name="gen", description="Post the OG username generator panel")
+@app_commands.checks.has_permissions(manage_guild=True)
+async def slash_setup_gen(interaction: discord.Interaction, channel: discord.TextChannel):
+    await interaction.response.defer(ephemeral=True, thinking=True)
+    try:
+        message = await channel.send(view=make_panel("gen"))
+        async with await db() as conn:
+            await conn.execute(
+                "INSERT OR REPLACE INTO panels VALUES('gen',?,?,?)",
+                (interaction.guild_id, channel.id, message.id)
+            )
+            await conn.commit()
+        await interaction.followup.send(
+            f"Generator panel posted in {channel.mention}.", ephemeral=True
+        )
+    except Exception:
+        log.exception("Slash /username setup gen failed")
+        await interaction.followup.send(
+            "I couldn't post the generator panel. Check Railway logs and confirm I have View Channel, Send Messages and Embed Links permissions.",
+            ephemeral=True
+        )
+
+@setup_group.command(name="names", description="Post the OG names discovery panel")
+@app_commands.checks.has_permissions(manage_guild=True)
+async def slash_setup_names(interaction: discord.Interaction, channel: discord.TextChannel):
+    await interaction.response.defer(ephemeral=True, thinking=True)
+    try:
+        message = await channel.send(view=make_panel("names"))
+        async with await db() as conn:
+            await conn.execute(
+                "INSERT OR REPLACE INTO panels VALUES('names',?,?,?)",
+                (interaction.guild_id, channel.id, message.id)
+            )
+            await conn.commit()
+        await interaction.followup.send(
+            f"Names panel posted in {channel.mention}.", ephemeral=True
+        )
+    except Exception:
+        log.exception("Slash /username setup names failed")
+        await interaction.followup.send(
+            "I couldn't post the names panel. Check Railway logs and confirm I have View Channel, Send Messages and Embed Links permissions.",
+            ephemeral=True
+        )
+
+username_group.add_command(setup_group)
+
+@username_group.command(name="check", description="Check a Minecraft username's public profile status")
+async def slash_username_check(interaction: discord.Interaction, name: str):
     if not VALID.fullmatch(name):
-        await interaction.response.send_message("Username must be 3–16 letters, numbers or underscores.", ephemeral=True)
+        await interaction.response.send_message(
+            "Username must be 3–16 letters, numbers or underscores.", ephemeral=True
+        )
         return
+    await interaction.response.defer(ephemeral=True, thinking=True)
     timeout = aiohttp.ClientTimeout(total=10)
     async with aiohttp.ClientSession(timeout=timeout) as session:
         status = await check_profile(session, name)
-    await interaction.response.send_message(
+    await interaction.followup.send(
         f"**{name}** — {status_text(status)}\n-# Public profile lookup is not authoritative proof of claimability.",
         ephemeral=True
     )
+
+bot.tree.add_command(username_group)
+
+@bot.tree.error
+async def on_app_command_error(interaction: discord.Interaction, error: app_commands.AppCommandError):
+    log.error("Application command failed", exc_info=(type(error), error, error.__traceback__))
+    message = "Command failed. Check Railway logs."
+    if isinstance(error, app_commands.MissingPermissions):
+        message = "You need **Manage Server** permission to set up panels."
+    try:
+        if interaction.response.is_done():
+            await interaction.followup.send(message, ephemeral=True)
+        else:
+            await interaction.response.send_message(message, ephemeral=True)
+    except discord.HTTPException:
+        log.exception("Could not send application-command error response")
 
 
 
@@ -305,6 +356,11 @@ async def prefix_help(ctx: commands.Context):
         "`M!username_check <name>` — Check a Minecraft profile\n"
         "Example: `M!username_check Notch`"
     ), inline=False)
+    embed.add_field(
+        name="Slash menu",
+        value="`/username setup gen` · `/username setup names` · `/username check`",
+        inline=False
+    )
     embed.add_field(name="Help", value="`M!help` — Show this help message", inline=False)
     embed.set_footer(text="M! and m! both work. Profile lookup does not prove a name is claimable.")
     await ctx.send(embed=embed)
@@ -355,8 +411,11 @@ async def prefix_setup_error(ctx: commands.Context, error: commands.CommandError
     elif isinstance(error, commands.BadArgument):
         await ctx.reply("Please mention a valid text channel. Example: `M!username_setup_gen #og-generator`", mention_author=False)
     else:
-        log.error("Prefix setup command failed: %s", error)
-        await ctx.reply("Command failed. Check the bot logs.", mention_author=False)
+        log.error("Prefix setup command failed", exc_info=(type(error), error, error.__traceback__))
+        await ctx.reply(
+            "Command failed. Check Railway logs. Make sure the bot has View Channel, Send Messages and Embed Links permissions.",
+            mention_author=False
+        )
 
 
 @tasks.loop(seconds=CHECK_INTERVAL)
