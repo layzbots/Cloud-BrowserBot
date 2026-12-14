@@ -49,12 +49,12 @@ def status_text(status):
         "unknown": "⚪ UNKNOWN"
     }.get(status, "⚪ UNKNOWN")
 
-async def db():
-    return await aiosqlite.connect(DB_PATH)
+def db():
+    return aiosqlite.connect(DB_PATH)
 
 async def init_db():
     Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
-    async with await db() as conn:
+    async with db() as conn:
         await conn.execute("""CREATE TABLE IF NOT EXISTS names(
             username TEXT PRIMARY KEY COLLATE NOCASE,
             source TEXT NOT NULL DEFAULT 'curated',
@@ -72,7 +72,7 @@ async def init_db():
     if not path.exists():
         path.write_text("\n".join(SEED_WORDS) + "\n", encoding="utf-8")
     words = [line.strip().lower() for line in path.read_text(encoding="utf-8").splitlines()]
-    async with await db() as conn:
+    async with db() as conn:
         for word in words:
             if VALID.fullmatch(word):
                 category = "short" if len(word) <= 4 else "dictionary"
@@ -103,7 +103,7 @@ async def refresh_names():
     connector = aiohttp.TCPConnector(limit=REQUEST_CONCURRENCY, limit_per_host=REQUEST_CONCURRENCY)
     semaphore = asyncio.Semaphore(REQUEST_CONCURRENCY)
     async with aiohttp.ClientSession(timeout=timeout, connector=connector) as session:
-        async with await db() as conn:
+        async with db() as conn:
             conn.row_factory = aiosqlite.Row
             cur = await conn.execute(
                 "SELECT username FROM names WHERE status IN ('unknown','not_found_verify') LIMIT ?",
@@ -114,7 +114,7 @@ async def refresh_names():
         async def one(name):
             async with semaphore:
                 status = await check_profile(session, name)
-                async with await db() as conn:
+                async with db() as conn:
                     await conn.execute(
                         "UPDATE names SET status=?, checked_at=? WHERE username=?",
                         (status, datetime.now(timezone.utc).isoformat(), name)
@@ -124,7 +124,7 @@ async def refresh_names():
         await asyncio.gather(*(one(name) for name in names))
 
 async def get_page(kind, offset=0):
-    async with await db() as conn:
+    async with db() as conn:
         conn.row_factory = aiosqlite.Row
         cur = await conn.execute(
             "SELECT username,category,status FROM names ORDER BY "
@@ -144,7 +144,7 @@ async def get_page(kind, offset=0):
     return f"# {heading}\n{lines}\n\n-# {note}"
 
 async def update_saved_panels():
-    async with await db() as conn:
+    async with db() as conn:
         conn.row_factory = aiosqlite.Row
         cur = await conn.execute("SELECT kind,channel_id,message_id FROM panels")
         panels = await cur.fetchall()
@@ -266,7 +266,7 @@ async def slash_setup_gen(interaction: discord.Interaction, channel: discord.Tex
     await interaction.response.defer(ephemeral=True, thinking=True)
     try:
         message = await channel.send(view=make_panel("gen"))
-        async with await db() as conn:
+        async with db() as conn:
             await conn.execute(
                 "INSERT OR REPLACE INTO panels VALUES('gen',?,?,?)",
                 (interaction.guild_id, channel.id, message.id)
@@ -288,7 +288,7 @@ async def slash_setup_names(interaction: discord.Interaction, channel: discord.T
     await interaction.response.defer(ephemeral=True, thinking=True)
     try:
         message = await channel.send(view=make_panel("names"))
-        async with await db() as conn:
+        async with db() as conn:
             await conn.execute(
                 "INSERT OR REPLACE INTO panels VALUES('names',?,?,?)",
                 (interaction.guild_id, channel.id, message.id)
@@ -370,7 +370,7 @@ async def prefix_help(ctx: commands.Context):
 @commands.has_guild_permissions(manage_guild=True)
 async def prefix_setup_gen(ctx: commands.Context, channel: discord.TextChannel):
     message = await channel.send(view=make_panel("gen"))
-    async with await db() as conn:
+    async with db() as conn:
         await conn.execute("INSERT OR REPLACE INTO panels VALUES('gen',?,?,?)",
                            (ctx.guild.id, channel.id, message.id))
         await conn.commit()
@@ -381,7 +381,7 @@ async def prefix_setup_gen(ctx: commands.Context, channel: discord.TextChannel):
 @commands.has_guild_permissions(manage_guild=True)
 async def prefix_setup_names(ctx: commands.Context, channel: discord.TextChannel):
     message = await channel.send(view=make_panel("names"))
-    async with await db() as conn:
+    async with db() as conn:
         await conn.execute("INSERT OR REPLACE INTO panels VALUES('names',?,?,?)",
                            (ctx.guild.id, channel.id, message.id))
         await conn.commit()
